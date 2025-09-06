@@ -1,0 +1,22 @@
+[
+  {
+    "id": "b2ee494f-44d9-40c6-880b-b3dadf754098",
+    "originalName": "71oKeJBJb0L._UF1000,1000_QL80_.jpg",
+    "mimetype": "image/jpeg",
+    "size": 111447,
+    "createdAt": "2025-09-04T13:21:50.368Z",
+    "storage": "cloudinary",
+    "url": "https://res.cloudinary.com/dhbiqddy1/image/upload/v1756992112/collab-docs/pjqiebdedcxq2egqsebe.jpg",
+    "cloudinaryPublicId": "collab-docs/pjqiebdedcxq2egqsebe"
+  },
+  {
+    "id": "cf36158c-cf2e-4d02-9120-993b955e0ca8",
+    "originalName": "Lettre de motivation Derrick LINGAMBU (3).pdf",
+    "mimetype": "application/pdf",
+    "size": 29911,
+    "createdAt": "2025-09-04T13:56:48.459Z",
+    "storage": "local",
+    "url": "/uploads/1756994208404_Lettre_de_motivation_Derrick_LINGAMBU__3_.pdf",
+    "localPath": "C:\\Users\\linga\\collab-docs\\storage\\uploads\\1756994208404_Lettre_de_motivation_Derrick_LINGAMBU__3_.pdf"
+  }
+]

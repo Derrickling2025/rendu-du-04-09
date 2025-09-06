@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Collaborative Docs – Upload & Sign</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; margin:20px; line-height:1.5;}
+    header{display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;}
+    .container{display:grid; grid-template-columns: 360px 1fr; gap:24px;}
+    .card{border:1px solid #e5e7eb; border-radius:12px; padding:16px;}
+    .drop{border:2px dashed #9ca3af; border-radius:12px; padding:24px; text-align:center; transition:.2s;}
+    .drop.dragover{background:#f3f4f6; border-color:#6b7280;}
+    .files{max-height:360px; overflow:auto;}
+    .file-item{display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #eee; gap:8px;}
+    .btn{padding:8px 12px; border-radius:8px; border:1px solid #ddd; background:#111827; color:#fff; cursor:pointer}
+    .btn.secondary{background:#fff; color:#111; border-color:#ccc;}
+    .row{display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+    .status{font-size:13px; color:#6b7280; margin-top:8px;}
+    .viewer{min-height:420px; border:1px solid #e5e7eb; border-radius:12px; display:flex; align-items:center; justify-content:center; background:#fafafa; overflow:hidden;}
+    .viewer-inner{width:100%; height:100%; display:flex; align-items:center; justify-content:center; padding:8px;}
+    .signature{display:grid; grid-template-columns: 1fr auto; gap:12px; align-items:start;}
+    canvas{border:1px dashed #9ca3af; border-radius:8px; background:#fff; touch-action: none;}
+    .hint{font-size:12px; color:#6b7280;}
+    img, embed{max-width:100%; max-height:100%;}
+    pre{white-space:pre-wrap;}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📄 Collaborative Docs</h1>
+    <div class="row">
+      <button id="refresh" class="btn secondary">🔄 Rafraîchir</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <h2>Uploader un document</h2>
+      <div id="drop" class="drop">
+        Glissez-déposez vos fichiers ici (txt, pdf, jpg, png – max 3 Mo)
+        <br><br>
+        <input id="fileInput" type="file" multiple accept=".txt,.pdf,.jpg,.jpeg,.png" />
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <button id="send" class="btn">⬆️ Envoyer</button>
+        <span id="status" class="status"></span>
+      </div>
+
+      <h3 style="margin-top:20px;">Fichiers</h3>
+      <div id="files" class="files"></div>
+    </div>
+
+    <div class="card">
+      <h2>Prévisualisation & Signature</h2>
+      <div id="viewer" class="viewer">
+        <div class="viewer-inner">Sélectionnez un fichier dans la liste</div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <h3>Signature (dessinez puis « Enregistrer »)</h3>
+        <div class="signature">
+          <div>
+            <canvas id="sig" width="600" height="200"></canvas>
+            <div class="row" style="margin-top:8px;">
+              <button id="sigSave" class="btn">💾 Enregistrer la signature</button>
+              <button id="sigClear" class="btn secondary">🧹 Effacer</button>
+            </div>
+            <div class="hint">Souris ou tactile. La signature est compressée avant envoi.</div>
+          </div>
+          <div>
+            <div class="hint">Signature liée au document sélectionné.<br/>Affichée sous le document si disponible.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const drop = document.getElementById('drop');
+const sendBtn = document.getElementById('send');
+const statusEl = document.getElementById('status');
+const filesEl = document.getElementById('files');
+const viewer = document.getElementById('viewer');
+const refreshBtn = document.getElementById('refresh');
+const sigCanvas = document.getElementById('sig');
+const sigCtx = sigCanvas.getContext('2d');
+
+let selectedId = null;
+let currentList = [];
+
+function setStatus(msg){ statusEl.textContent = msg; }
+
+function validateFiles(list){
+  const allowed = ['text/plain','application/pdf','image/jpeg','image/png'];
+  for (const f of list) {
+    if (!allowed.includes(f.type)) return `Format non supporté: ${f.name}`;
+    if (f.size > 3*1024*1024) return `Fichier trop volumineux (>3 Mo): ${f.name}`;
+  }
+  return null;
+}
+
+// Drag & drop
+;['dragenter','dragover'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('dragover'); })
+);
+;['dragleave','drop'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('dragover'); })
+);
+drop.addEventListener('drop', e => {
+  const dtf = e.dataTransfer.files;
+  fileInput.files = dtf;
+});
+
+sendBtn.addEventListener('click', async () => {
+  const files = fileInput.files;
+  if (!files.length) return setStatus('Choisissez des fichiers');
+  const err = validateFiles(files);
+  if (err) return setStatus(err);
+
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+
+  setStatus('Envoi en cours...');
+  try {
+    const res = await fetch('/upload', { method:'POST', body:fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Erreur upload');
+    setStatus('Upload terminé');
+    await loadFiles();
+    fileInput.value = '';
+  } catch (e) {
+    setStatus('Erreur: ' + e.message);
+  }
+});
+
+refreshBtn.addEventListener('click', loadFiles);
+
+async function loadFiles(){
+  const res = await fetch('/files');
+  currentList = await res.json();
+  filesEl.innerHTML = '';
+  currentList.slice().reverse().forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'file-item';
+    row.innerHTML = `
+      <div>
+        <strong>${item.originalName}</strong><br/>
+        <small>${item.mimetype} • ${(item.size/1024).toFixed(1)} Ko • ${item.storage}</small>
+      </div>
+      <div class="row">
+        <button class="btn secondary" data-id="${item.id}" data-action="view">👁️ Voir</button>
+        <button class="btn secondary" data-id="${item.id}" data-action="delete">🗑️</button>
+      </div>
+    `;
+    filesEl.appendChild(row);
+  });
+}
+
+filesEl.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const id = btn.getAttribute('data-id');
+  const action = btn.getAttribute('data-action');
+  const item = currentList.find(x => x.id === id);
+  if (!item) return;
+
+  if (action === 'view') {
+    selectedId = id;
+    await showItem(item);
+    await showSignature(id);
+  } else if (action === 'delete') {
+    if (!confirm('Supprimer ce fichier ?')) return;
+    const res = await fetch('/files/' + id, { method: 'DELETE' });
+    if (res.ok) {
+      if (selectedId === id) {
+        selectedId = null;
+        viewer.innerHTML = '<div class="viewer-inner">Sélectionnez un fichier dans la liste</div>';
+      }
+      await loadFiles();
+    } else {
+      const j = await res.json().catch(()=>({message:'Erreur'}));
+      alert('Erreur suppression: ' + (j.message||''));
+    }
+  }
+});
+
+async function showItem(item){
+  const inner = document.createElement('div');
+  inner.className = 'viewer-inner';
+  // affichage selon type
+  if (item.mimetype.startsWith('image/')) {
+    inner.innerHTML = `<div><img src="${item.url}" alt="image"/></div>`;
+  } else if (item.mimetype === 'application/pdf') {
+    inner.innerHTML = `<embed src="${item.url}" type="application/pdf" width="100%" height="480px"/>`;
+  } else if (item.mimetype === 'text/plain') {
+    try {
+      const txt = await fetch(item.url).then(r=>r.text());
+      inner.innerHTML = `<pre>${escapeHtml(txt)}</pre>`;
+    } catch {
+      inner.textContent = 'Impossible d’afficher le texte.';
+    }
+  } else {
+    inner.textContent = 'Type non prévisualisable.';
+  }
+
+  // conteneur + signature existante
+  viewer.innerHTML = '';
+  viewer.appendChild(inner);
+}
+
+async function showSignature(id) {
+  try {
+    const res = await fetch(`/files/${id}/signature`);
+    if (!res.ok) {
+      // pas de signature
+      return;
+    }
+    const url = `/files/${id}/signature`; // même url
+    const box = document.createElement('div');
+    box.style.marginTop = '8px';
+    box.innerHTML = `<div style="text-align:center"><img src="${url}" alt="signature" /></div>`;
+    viewer.appendChild(box);
+  } catch {}
+}
+
+// Canvas signature (dessin + compression)
+let drawing = false, last = null;
+
+function pos(e){
+  const r = sigCanvas.getBoundingClientRect();
+  if (e.touches && e.touches[0]) {
+    return { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
+  }
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function start(e){ drawing = true; last = pos(e); e.preventDefault(); }
+function move(e){
+  if (!drawing) return;
+  const p = pos(e);
+  sigCtx.lineWidth = 2;
+  sigCtx.lineCap = 'round';
+  sigCtx.strokeStyle = '#111';
+  sigCtx.beginPath();
+  sigCtx.moveTo(last.x, last.y);
+  sigCtx.lineTo(p.x, p.y);
+  sigCtx.stroke();
+  last = p;
+  e.preventDefault();
+}
+function end(){ drawing = false; }
+
+sigCanvas.addEventListener('mousedown', start);
+sigCanvas.addEventListener('mousemove', move);
+window.addEventListener('mouseup', end);
+
+sigCanvas.addEventListener('touchstart', start, { passive:false });
+sigCanvas.addEventListener('touchmove', move, { passive:false });
+sigCanvas.addEventListener('touchend', end, { passive:false });
+
+document.getElementById('sigClear').addEventListener('click', () => {
+  sigCtx.clearRect(0,0,sigCanvas.width,sigCanvas.height);
+});
+
+// compression: toDataURL PNG (peut réduire la taille via redimensionnement si besoin)
+document.getElementById('sigSave').addEventListener('click', async () => {
+  if (!selectedId) return alert('Sélectionnez un document d’abord.');
+  // Option: redimensionner à une largeur max (ex: 600)
+  const maxW = 600;
+  const scale = Math.min(1, maxW / sigCanvas.width);
+  const tmp = document.createElement('canvas');
+  tmp.width = Math.round(sigCanvas.width * scale);
+  tmp.height = Math.round(sigCanvas.height * scale);
+  tmp.getContext('2d').drawImage(sigCanvas, 0, 0, tmp.width, tmp.height);
+  const dataUrl = tmp.toDataURL('image/png'); // compressée au besoin
+
+  const res = await fetch(`/files/${selectedId}/signature`, {
+    method: 'POST',
+    headers: { 'Content-Type':'application/json' },
+    body: JSON.stringify({ dataUrl })
+  });
+  const j = await res.json();
+  if (res.ok) {
+    alert('Signature enregistrée');
+    await showSignature(selectedId);
+  } else {
+    alert('Erreur: ' + (j.message||''));
+  }
+});
+
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+loadFiles();
+</script>
+</body>
+</html>
